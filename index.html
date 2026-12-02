@@ -2242,7 +2242,7 @@ function updateEnemy(z,dt,remaining){
       z.vx+=(vx*z.spd-z.vx)*Math.min(1,dt*5); z.vy+=(vy*z.spd-z.vy)*Math.min(1,dt*5);
       z.shootCd-=dt; if(z.shootCd<=0&&z.burstQ===0){z.burstQ=round<10?2:3;z.burstT=0;z.shootCd=rand(1.4,2);}
     } else if(P.down&&dP<FLEE_R){ const a=Math.atan2(z.y-P.y,z.x-P.x); z.vx+=(Math.cos(a)*z.spd-z.vx)*Math.min(1,dt*5); z.vy+=(Math.sin(a)*z.spd-z.vy)*Math.min(1,dt*5); }
-    else if(P.down){ z.vx*=.85; z.vy*=.85; } // hold position while the player is down
+    else if(P.down){ {const k=Math.pow(.85,dt*60); z.vx*=k; z.vy*=k;} } // hold position while the player is down
     else {
       const [fx_,fy_]=flowTarget(z); const dx=fx_-z.x,dy=fy_-z.y,d=hyp(dx,dy)||1;
       z.vx+=(dx/d*z.spd-z.vx)*Math.min(1,dt*6); z.vy+=(dy/d*z.spd-z.vy)*Math.min(1,dt*6); z.face=Math.atan2(z.vy,z.vx);
@@ -2260,15 +2260,15 @@ function updateEnemy(z,dt,remaining){
       else if(!P.down&&z.throwCd<=0&&dP>110&&dP<470&&z.atk<=0&&los(z.x,z.y,P.x,P.y)){z.throwT=.3;z.throwCd=rand(1.1,1.7);still=true;}
     }
     if(z.atk>0){
-      z.atk-=dt; z.vx*=.8; z.vy*=.8;
+      z.atk-=dt; {const k=Math.pow(.8,dt*60); z.vx*=k; z.vy*=k;}
       if(z.atk<=0){ if(hyp(P.x-z.x,P.y-z.y)<z.r+P.r+22) damagePlayer(T.dmg,z.x,z.y); z.atkCd=T.cd; }
-    } else if(still){ z.vx*=.7; z.vy*=.7; }
+    } else if(still){ const k=Math.pow(.7,dt*60); z.vx*=k; z.vy*=k; }
     else if(P.down&&dP<FLEE_R){ // the player is down: back off and scatter, so a revive isn't surrounded
       const fa=Math.atan2(z.y-P.y,z.x-P.x)+(z.fleeSkew??(z.fleeSkew=rand(-.5,.5))), sp=z.spd*z.spdM*.9;
       let fx=Math.cos(fa), fy=Math.sin(fa);
       if(tileAt(z.x+fx*24,z.y+fy*24)!==FLOOR){ const sd=(z.fleeSkew>0?1:-1); [fx,fy]=[-fy*sd,fx*sd]; } // slide along walls
       z.vx+=(fx*sp-z.vx)*Math.min(1,dt*6); z.vy+=(fy*sp-z.vy)*Math.min(1,dt*6); }
-    else if(P.down){ z.vx*=.85; z.vy*=.85; } // far enough: hold there until the player is back up
+    else if(P.down){ {const k=Math.pow(.85,dt*60); z.vx*=k; z.vy*=k;} } // far enough: hold there until the player is back up
     else {
       [tx,ty]=flowTarget(z);
       const dx=tx-z.x,dy=ty-z.y,d=hyp(dx,dy)||1;
@@ -2899,6 +2899,28 @@ function poseCrawlLegs(c,ph,amt,kick,lost){
   c.legs.forEach((L,i)=>{const o=i?Math.PI:0, gone=lost&&lost.includes(i), k=gone?Math.max(0,Math.sin(ph+o))*amt*.15:Math.max(0,Math.sin(ph+o))*amt*(lost?.95:kick);
     L.th.rotation.set((i?-1:1)*(.12+k*.55),0,-.05); L.kn.rotation.set(0,0,-(.15+k*1.2)); L.an.rotation.set(0,0,.5);});
 }
+// ---- pose cross-fade: when a character changes pose (walk <-> side-step <-> slide <-> prone, rising out of the floor,
+// losing their legs), blend from last frame's pose into the new one over ~0.2s instead of snapping. Walk cycles are untouched.
+const POSE_N=22, POSE_BT=.2, _qid=new T3.Quaternion();
+function poseGet(c,a){ let i=0;
+  a[i++]=c.hips.position.y; a[i++]=c.hips.position.z; a[i++]=c.hips.rotation.x;
+  a[i++]=c.body.rotation.z; a[i++]=c.body.position.x; a[i++]=c.body.position.y;
+  for(const r of [c.spine.rotation,c.neck.rotation]){ a[i++]=r.x; a[i++]=r.y; a[i++]=r.z; }
+  for(const L of c.legs){ a[i++]=L.th.rotation.x; a[i++]=L.th.rotation.y; a[i++]=L.th.rotation.z; a[i++]=L.kn.rotation.z; a[i++]=L.an.rotation.z; }
+}
+function poseSet(c,a){ let i=0;
+  c.hips.position.y=a[i++]; c.hips.position.z=a[i++]; c.hips.rotation.x=a[i++];
+  c.body.rotation.z=a[i++]; c.body.position.x=a[i++]; c.body.position.y=a[i++];
+  for(const r of [c.spine.rotation,c.neck.rotation]){ r.x=a[i++]; r.y=a[i++]; r.z=a[i++]; }
+  for(const L of c.legs){ L.th.rotation.x=a[i++]; L.th.rotation.y=a[i++]; L.th.rotation.z=a[i++]; L.kn.rotation.z=a[i++]; L.an.rotation.z=a[i++]; }
+}
+function poseBlend(c,mode,dt){
+  if(!c.plast){ c.plast=new Float32Array(POSE_N); c.pfrom=new Float32Array(POSE_N); c.pcur=new Float32Array(POSE_N); c.bt=1; c.mode=mode; poseGet(c,c.plast); return; }
+  if(mode!==c.mode){ c.mode=mode; c.pfrom.set(c.plast); c.bt=0; }
+  if(c.bt<1){ c.bt=Math.min(1,c.bt+dt/POSE_BT); const k=c.bt*c.bt*(3-2*c.bt);
+    poseGet(c,c.pcur); for(let i=0;i<POSE_N;i++) c.pcur[i]=c.pfrom[i]+(c.pcur[i]-c.pfrom[i])*k; poseSet(c,c.pcur); }
+  poseGet(c,c.plast);
+}
 function animPlayer(dt,pe){
   const c=P.ch, w=curW(), s=stats(w), t=time;
   c.root.position.set(P.x*U,pe,P.y*U);
@@ -2928,11 +2950,22 @@ function animPlayer(dt,pe){
     const r=lowerBody(c,P.ang,P.mvAng??P.ang,moving,dt); tw=r[0];
     c.ph+=(r[2]?1:r[1])*Math.min(1.5,(P.moveAmt||0)*1.2)*205*dt/TILE*(5.2-1.2*sk);
     const crouch=.55*(1-amt*.45)*(1-sk*.5), sAmt=amt*(1+.4*sk);
-    if(r[2]) poseSide(c,c.ph,amt,r[2],crouch); else {c.hips.position.z=0; poseLegs(c,c.ph,sAmt,crouch,.08);}
+    c.sideMode=!!r[2]; if(r[2]) poseSide(c,c.ph,amt,r[2],crouch); else {c.hips.position.z=0; poseLegs(c,c.ph,sAmt,crouch,.08);}
     lean=.3-amt*.06+.26*sk;
     c.spine.rotation.set(Math.sin(c.ph)*(.04+.1*sk)*amt+(r[2]?-r[2]*.05*amt:0),-tw+Math.sin(c.ph)*.18*sk*amt,-lean);
     c.neck.rotation.set(0,0,lean*.7-.12*sk);
   }
+  { // body reactions (standing poses only)
+    if(c.hitSeen===undefined) c.hitSeen=P.hitN||0;
+    if((P.hitN||0)!==c.hitSeen){ c.hitSeen=P.hitN||0; c.flinch=1; c.flinchDir=Math.random()<.5?-1:1; }
+    const fl=c.flinch=Math.max(0,(c.flinch||0)-dt*5);
+    if(!P.down&&!(P.slideT>0)){
+      c.spine.rotation.z+=P.recoil*.07; c.neck.rotation.z-=P.recoil*.04;                      // shots kick through the shoulders
+      if(fl>0){ c.spine.rotation.z+=fl*.28; c.spine.rotation.x+=fl*.14*c.flinchDir; c.neck.rotation.z+=fl*.22; } // knocked back by a hit
+      if(!moving){ const b=Math.sin(t*2.1+P.pid*1.7); c.spine.rotation.z+=b*.014; c.neck.rotation.z-=b*.012; c.spine.rotation.y+=Math.sin(t*.7+P.pid)*.03; } // breathing, weight shift
+    }
+  }
+  poseBlend(c,P.down?'down':P.slideT>0?'slide':c.sideMode?'side':'walk',dt);
   c.armorG.visible=P.gear.armor&&!P.down;
   c.shell.visible=P.hasShell&&!P.down; if(c.shell.visible) c.M.shell.color.setRGB(P.shell>0?.35:.3,P.shell>0?.35+.2*P.shell/100:.3,P.shell>0?.22:.3);
   setEm(c,P===ME&&hurtFlash>.4?.5:0,0,0);
@@ -2975,6 +3008,10 @@ function animPlayer(dt,pe){
 }
 function animZombie(z,dt){
   const c=z.ch, T=ZT[z.type];
+  c.hips.rotation.x=0;
+  // every hit knocks the zombie back a little (stacks under sustained fire, eases off in ~0.25s)
+  if(z.flash>(c.flPrev??0)+.001) c.flinch=Math.min(1,(c.flinch||0)+.6);
+  c.flPrev=z.flash; c.flinch=Math.max(0,(c.flinch||0)-dt*4);
   c.root.position.set(z.x*U,entH(z),z.y*U);
   c.hipYaw+=angDiff(c.hipYaw,z.face)*Math.min(1,dt*8); c.root.rotation.set(0,-c.hipYaw,0); c.facing=c.hipYaw;
   if(z.state==='rising'){ // emerging: hands break the surface first, then plant and haul the body up
@@ -2991,6 +3028,7 @@ function animZombie(z,dt){
       else { _t1.set(c.root.position.x*0+z.x*U+fx*.3-fz*sd*.2, e+.03, z.y*U+fz*.3+fx*sd*.2); ikArm(c,c.arms[i],_t1,i?POLE_R:POLE_L); }
     }
     if(z.burn) setEm(c,.6,.25,.05); else { const f=z.flash>0?.9:0; setEm(c,f,f,f); }
+    poseBlend(c,'rise',dt);
     return;
   }
   const climbing=z.state==='outside'&&z.climb>0, prone=z.crawl||climbing;
@@ -3004,7 +3042,7 @@ function animZombie(z,dt){
         const st=new T3.Mesh(SPHL,STUMP_MAT); st.scale.setScalar(.055); st.position.y=-.31; st.userData.stump=1; L.th.add(st); } }
     poseCrawlLegs(c,c.ph,amt,z.crawl?0:.6,z.crawl?(z.lost||[0,1]):null);
     c.spine.rotation.set(Math.sin(c.ph)*.18,Math.sin(c.ph)*.12,0);
-    c.neck.rotation.set(Math.sin(time*1.3+seed*3)*.2,0,1.0);
+    c.neck.rotation.set(Math.sin(time*1.3+seed*3)*.2,0,1.0-(c.flinch||0)*.35);
     c.root.updateMatrixWorld(true);
     for(let i=0;i<2;i++){ const pull=Math.sin(c.ph+(i?0:Math.PI));
       const swipe=atk>=0&&i===1?Math.sin(atk*Math.PI):0;
@@ -3016,6 +3054,10 @@ function animZombie(z,dt){
     const lean=z.type==='super'?.72:run?.5:z.type==='armored'?.22:.34;
     c.spine.rotation.set(Math.sin(c.ph*.5+seed)*.08,Math.sin(c.ph)*.1*amt,-lean);
     c.neck.rotation.set(Math.sin(time*1.3+seed*3)*.25,Math.sin(time*.7+seed)*.2,lean*.4+.12);
+    if(moving&&!run){ const sw=Math.sin(c.ph); // shamblers lurch: hips roll with each step, the torso and head swing against it
+      c.hips.rotation.x=sw*.07*amt; c.spine.rotation.x-=sw*.1*amt; c.neck.rotation.x+=sw*.08*amt; }
+    else if(moving){ c.neck.rotation.z+=Math.sin(c.ph*2)*.05; c.spine.rotation.z+=Math.abs(Math.sin(c.ph))*.03; } // runners: head bob
+    const fl=c.flinch; if(fl>0){ c.spine.rotation.z+=fl*.32; c.neck.rotation.z+=fl*.26; c.spine.rotation.y+=fl*.14*(z.id%2?1:-1); }
     c.root.updateMatrixWorld(true);
     const tearing=z.state==='outside'&&z.slot>=0&&z.climb===0&&(()=>{const [a,b]=slotPos(z.bar,z.slot);return hyp(a-z.x,b-z.y)<7;})();
     for(let i=0;i<2;i++){ const sd=i?1:-1; let tx,ty,tz;
@@ -3029,6 +3071,7 @@ function animZombie(z,dt){
     }
   }
   if(z.burn) setEm(c,.6,.25,.05); else { const f=z.flash>0?.9:0; setEm(c,f,f,f); }
+  poseBlend(c,prone?(z.crawl?'crawl':'climb'):'stand',dt);
 }
 function animOp(z,dt){
   const c=z.ch;
@@ -3059,9 +3102,16 @@ function animWorker(w2,dt){
 }
 function animCorpse(cp,dt){
   const c=cp.ch; cp.life-=dt; cp.t+=dt;
-  const k=Math.min(1,cp.t/.4), ease=1-Math.pow(1-k,3);
-  c.body.rotation.z=cp.dir*ease*1.45; c.body.position.y=-ease*.02;
-  c.spine.rotation.z=-.2*ease; c.legs.forEach(L=>{L.kn.rotation.z*=.9;});
+  if(cp.bz0==null){ cp.bz0=c.body.rotation.z; cp.by0=c.body.position.y; cp.lay=!!c.prone; }
+  const kb=Math.min(1,cp.t/.16), k=clamp((cp.t-.1)/.45,0,1), ease=1-Math.pow(1-k,3), q=Math.min(1,dt*12);
+  if(!cp.lay){
+    c.legs.forEach(L=>{ L.th.rotation.z+=(.75*kb*(1-ease*.6)-L.th.rotation.z)*q; L.kn.rotation.z+=(-1.35*kb*(1-ease*.5)-L.kn.rotation.z)*q; L.an.rotation.z*=1-q; });
+    c.hips.position.y=.66-.17*kb*(1-ease*.4);
+    c.body.rotation.z=cp.bz0+cp.dir*ease*1.45; c.body.position.y=cp.by0-ease*.02;
+    c.spine.rotation.z+=(-.25*ease-c.spine.rotation.z)*q; c.spine.rotation.x+=(cp.dir*.2*ease-c.spine.rotation.x)*q;
+  } else c.body.position.y=cp.by0-Math.min(1,cp.t/.4)*.03; // crawlers just sag
+  c.neck.rotation.z+=((cp.lay?1.2:.55)*kb-c.neck.rotation.z)*q*.6;
+  for(const a of c.arms){ a.up.quaternion.slerp(_qid,q*.5); a.fo.quaternion.slerp(_qid,q*.6); } // arms go limp
   if(cp.life<.8){ const o=Math.max(0,cp.life/.8); for(const key in c.M){const m=c.M[key]; if(!m.transparent){m.transparent=true;m.needsUpdate=true;} m.opacity=o;} }
   if(cp.burn) setEm(c,.15,.06,.02);
   cp.sh.visible=cp.life>.6;
@@ -3176,9 +3226,9 @@ function sync3D(dt){
   }
   for(const s2 of speakers) s2.mesh&&(s2.mesh.visible=s2.alive);
   // particles
-  let n=0,an=0;
+  let n=0,an=0; const PD=Math.pow(.96,dt*60); // particle drag, the same at any frame rate
   for(const p of parts){p.life-=dt;p.vh-=p.g*dt;p.h+=p.vh*dt;if(p.h<p.fl+.01){p.h=p.fl+.01;p.vh*=-.3;p.vx*=.6;p.vy*=.6;}
-    p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.96;p.vy*=.96;
+    p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=PD;p.vy*=PD;
     if(p.life<=0)continue; const k=p.add?Math.min(1,p.life/p.max*1.4):1;
     if(p.add&&an<PMAX){aPos[an*3]=p.x*U;aPos[an*3+1]=p.h;aPos[an*3+2]=p.y*U;aCol[an*3]=p.c.r*k;aCol[an*3+1]=p.c.g*k;aCol[an*3+2]=p.c.b*k;an++;}
     else if(!p.add&&n<PMAX){pPos[n*3]=p.x*U;pPos[n*3+1]=p.h;pPos[n*3+2]=p.y*U;pCol[n*3]=p.c.r;pCol[n*3+1]=p.c.g;pCol[n*3+2]=p.c.b;n++;}}
@@ -3503,7 +3553,7 @@ function applySnap(s){
       if(pl.hitN!=null&&hitN!==pl.hitN){ hurtFlash=.6; shake=8; } pl.hitN=hitN;
       if(pl.tpN!=null&&tpN!==pl.tpN){ pl.x=tpX; pl.y=tpY; } pl.tpN=tpN;
       if(pl.down||pl.dead) pl.sprintTog=false;
-    } else { pl.nx=x; pl.ny=y; pl.nang=ang; pl.sprint=!!spr; pl.sprShoot=!!ss; pl.slideT=slT; pl.slideDir=slD; pl.moveAmt=ma; pl.mvAng=mv; }
+    } else { pl.hitN=hitN; pl.nx=x; pl.ny=y; pl.nang=ang; pl.sprint=!!spr; pl.sprShoot=!!ss; pl.slideT=slT; pl.slideDir=slD; pl.moveAmt=ma; pl.mvAng=mv; }
   }
   // zombies: create new ones, update the rest, drop any the host no longer has
   const seen=new Set();
