@@ -1309,6 +1309,8 @@ function newGame(pids){
   lastActKey='';heldAction=-1;
 }
 const curW=()=>P.weapons[P.cur];
+const GEAR_KEYS=['med','armor','fire','chip','tread']; // every gear upgrade in the game
+const gearAll=()=>Object.fromEntries(GEAR_KEYS.map(k=>[k,true]));
 const maxHp=()=>P.gear.armor?200:150;
 const medActive=()=>true; // solo: medical station is live from the start
 function msg(t,col,pid){msgs.push({t,col:col||'#ece6d2',life:4,pid:pid??null});if(msgs.length>4)msgs.shift();}
@@ -1624,7 +1626,8 @@ function tuneRadio(){
   ee.step=2; sfx('morse');
   setTimeout(()=>{ if(state==='menu') return;
     banner={t:'TRANSMISSION RECEIVED',sub:'Perma-gear granted. Exfil can be bought at the rooftop helipad.',life:5};
-    P.perma=true; P.gear={med:true,armor:true,fire:true,chip:true}; P.kits=Math.max(P.kits,1); P.hp=maxHp(); sfx('upgrade');
+    // every gear upgrade, for the whole squad (gearAll() picks up any gear added to the game later)
+    const op=P; for(const pl of players){ P=pl; P.perma=true; P.gear=gearAll(); P.kits=Math.max(P.kits,1); if(!P.dead&&!P.down) P.hp=maxHp(); P.stam=100; P.winded=false; } P=op; sfx('upgrade');
   },2600);
 }
 
