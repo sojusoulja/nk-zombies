@@ -127,11 +127,14 @@ body.playing #pausebtn{display:block}
     <div class="card">
       <h1 class="title">NK Zombies<small>ROUND-BASED SURVIVAL · HD-2D PROTOTYPE</small></h1>
       <p id="err" hidden></p>
+      <p id="gfxwarn" class="tip" hidden></p>
       <p id="iostip" class="tip" hidden>Playing on iPhone? For full screen, tap <b>Share</b> then <b>Add to Home Screen</b>, and open NK Zombies from your home screen.</p>
       <div class="btns">
         <button class="btn" id="startbtn">Deploy solo</button>
         <button class="btn alt" id="hostbtn">Create co-op room</button>
         <button class="btn alt" id="mutebtn">Sound: On</button>
+        <button class="btn alt gfxbtn">Graphics: Auto</button>
+        <button class="btn alt fpsbtn">FPS: Off</button>
       </div>
       <div class="btns"><input id="joincode" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="Room code" aria-label="6-digit room code"><button class="btn alt" id="joinbtn">Join co-op room</button></div>
       <div class="cols">
@@ -162,7 +165,8 @@ body.playing #pausebtn{display:block}
   <div class="ov" id="pause" hidden>
     <div class="card">
       <h1 class="title">Paused</h1>
-      <div class="btns"><button class="btn" id="resumebtn">Resume</button><button class="btn alt" id="quitbtn">Quit to menu</button><button class="btn alt" id="mutebtn2">Sound: On</button></div>
+      <div class="btns"><button class="btn" id="resumebtn">Resume</button><button class="btn alt" id="quitbtn">Quit to menu</button><button class="btn alt" id="mutebtn2">Sound: On</button><button class="btn alt gfxbtn">Graphics: Auto</button><button class="btn alt fpsbtn">FPS: Off</button></div>
+      <p class="tip" id="perfhint" hidden></p>
     </div>
   </div>
 
@@ -1347,7 +1351,7 @@ addEventListener('keydown',e=>{
   if(['Space','ArrowUp','ArrowDown','Tab'].includes(e.code)) e.preventDefault();
 });
 addEventListener('keyup',e=>{keys[e.code]=false; if(e.code==='KeyE'||e.code==='Digit2'||e.code==='Digit3') heldAction=-1;});
-addEventListener('blur',()=>{for(const k in keys)keys[k]=false;mouse.down=false;if(state==='play'&&NET.mode==='solo')pauseGame();});
+addEventListener('blur',()=>{for(const k in keys)keys[k]=false;mouse.down=false;stickMove.id=stickAim.id=null;stickMove.m=stickMove.dx=stickMove.dy=0;stickAim.m=stickAim.dx=stickAim.dy=0;if(state==='play'&&NET.mode==='solo')pauseGame();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play'&&NET.mode==='solo')pauseGame();});
 function startStick(s,e){s.id=e.pointerId;s.ox=s.x=e.clientX;s.oy=s.y=e.clientY;s.dx=s.dy=s.m=0;}
 function moveStick(s,e){s.x=e.clientX;s.y=e.clientY;let dx=s.x-s.ox,dy=s.y-s.oy;const d=hyp(dx,dy);
@@ -1376,6 +1380,18 @@ const endPtr=e=>{
   if(e.pointerId===stickAim.id){stickAim.id=null;stickAim.m=stickAim.dx=stickAim.dy=0;}
 };
 addEventListener('pointerup',endPtr); addEventListener('pointercancel',endPtr);
+// Safety net for missed pointerup/pointercancel (iOS system swipes, fingers sliding off the screen edge, alerts):
+// on every touch release, drop any stick that no remaining finger is holding, so the player can't drift.
+const resetStick=s=>{s.id=null;s.m=s.dx=s.dy=0;};
+const touchSweep=e=>{
+  const ts=[...e.touches];
+  for(const st of [stickMove,stickAim]){ if(st.id===null) continue;
+    if(!ts.some(t=>hyp(t.clientX-st.x,t.clientY-st.y)<110)) resetStick(st); }
+};
+addEventListener('touchend',touchSweep,{passive:true}); addEventListener('touchcancel',touchSweep,{passive:true});
+addEventListener('lostpointercapture',endPtr);
+document.addEventListener('visibilitychange',()=>{ if(document.hidden){ resetStick(stickMove); resetStick(stickAim); } });
+addEventListener('pagehide',()=>{ resetStick(stickMove); resetStick(stickAim); });
 glc.addEventListener('contextmenu',e=>e.preventDefault());
 glc.addEventListener('wheel',e=>{if(state==='play'){e.preventDefault();doCmd('swap');}},{passive:false});
 document.querySelectorAll('.tb').forEach(b=>{
@@ -2327,8 +2343,42 @@ function updateInteraction(dt){
 
 /* =========================== RENDER =========================== */
 let VW=0,VH=0,DPR=1,INS={t:0,r:0,b:0,l:0};
+// ---- graphics quality. Auto watches the frame rate while you play and steps down when it can't keep up:
+// Medium = 80% resolution, Low = 65% and no shadows, Lowest = 50%, no shadows, no bloom. High/Low pin it.
+const GFX={pref:'auto',lvl:0,fps:0,acc:0,n:0,slow:0,cool:0,at30:0,showFps:false,sw:false,gpu:''};
+try{ GFX.pref=localStorage.getItem('nkz-gfx')||'auto'; GFX.showFps=localStorage.getItem('nkz-fps')==='1'; }catch(e){}
+const GFX_SCALE=[1,.8,.65,.5], GFX_NAME=['High','Medium','Low','Lowest'];
+const gfxLvl=()=>GFX.pref==='high'?0:GFX.pref==='low'?2:GFX.lvl;
+{ // a browser drawing WebGL without the graphics card (Chrome with hardware acceleration off) is the usual cause of a slow game
+  const gl=renderer.getContext(); let r='';
+  try{ const ext=gl.getExtension('WEBGL_debug_renderer_info'); r=String(ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)); }catch(e){}
+  GFX.gpu=r; GFX.sw=/swiftshader|llvmpipe|softpipe|software|basic render/i.test(r);
+  if(GFX.sw){ GFX.lvl=3; const w=$('#gfxwarn'); w.hidden=false;
+    w.textContent='Your browser is running this game without your graphics card, so it will be slow. In Chrome: Settings → System → turn on "Use graphics acceleration when available", then restart Chrome.'; }
+}
+function gfxApply(){ const l=gfxLvl(); moon.castShadow=l<2; resize(); gfxLabel(); }
+function gfxLabel(){
+  const t='Graphics: '+(GFX.pref==='auto'?'Auto ('+GFX_NAME[gfxLvl()]+')':GFX.pref==='high'?'High':'Low');
+  document.querySelectorAll('.gfxbtn').forEach(b=>b.textContent=t);
+  document.querySelectorAll('.fpsbtn').forEach(b=>b.textContent='FPS: '+(GFX.showFps?'On':'Off'));
+}
+// called once a second with the measured frame rate
+function gfxTick(){
+  if(state!=='play'||document.hidden) { GFX.slow=0; return; }
+  // a steady 30 is a frame-rate cap (usually Chrome's Energy Saver on a laptop running on battery), not a slow GPU:
+  // lowering quality wouldn't help, so don't step down for it, just explain it
+  GFX.at30=GFX.fps>27&&GFX.fps<32.5?GFX.at30+1:0;
+  if(GFX.cool>0) GFX.cool--;
+  else if(GFX.pref==='auto'&&GFX.lvl<3&&GFX.at30<3){
+    GFX.slow=GFX.fps<42?GFX.slow+1:0;
+    if(GFX.slow>=2){ GFX.lvl++; GFX.slow=0; GFX.cool=3; gfxApply(); }
+  }
+  const h=$('#perfhint');
+  if(GFX.at30>=5){ h.hidden=false; h.textContent='Running at 30 FPS. If you use Chrome on a laptop, its Energy Saver may be capping the frame rate: plug in, or turn Energy Saver off in Settings → Performance.'; }
+  else if(GFX.sw){ h.hidden=false; h.textContent=$('#gfxwarn').textContent; }
+}
 function resize(){
-  VW=innerWidth; VH=innerHeight; DPR=Math.min(window.devicePixelRatio||1,LOWQ?1.25:1.75);
+  VW=innerWidth; VH=innerHeight; DPR=Math.max(.5,Math.min(window.devicePixelRatio||1,LOWQ?1.25:1.75)*GFX_SCALE[gfxLvl()]);
   renderer.setPixelRatio(DPR); renderer.setSize(VW,VH,false);
   hud.width=Math.round(VW*Math.min(2,window.devicePixelRatio||1)); hud.height=Math.round(VH*Math.min(2,window.devicePixelRatio||1));
   const W_=Math.round(VW*DPR),H_=Math.round(VH*DPR);
@@ -3156,10 +3206,11 @@ function renderFrame(dt){
   if(false){blurMat.uniforms.t.value=rtB.texture; blurMat.uniforms.dir.value.set(2.4/hw,0); pass(blurMat,rtA);
     blurMat.uniforms.t.value=rtA.texture; blurMat.uniforms.dir.value.set(0,2.4/hh); pass(blurMat,rtB);}
   // bloom (quarter res)
+  if(gfxLvl()<3){ // bloom (skipped at Lowest; its buffer is fresh and black after the resize)
   brightMat.uniforms.t.value=rtScene.texture; pass(brightMat,rtQA);
   const qw=rtQA.width,qh=rtQA.height;
   for(let i=0;i<2;i++){blurMat.uniforms.t.value=rtQA.texture;blurMat.uniforms.dir.value.set((1+i)/qw,0);pass(blurMat,rtQB);
-    blurMat.uniforms.t.value=rtQB.texture;blurMat.uniforms.dir.value.set(0,(1+i)/qh);pass(blurMat,rtQA);}
+    blurMat.uniforms.t.value=rtQB.texture;blurMat.uniforms.dir.value.set(0,(1+i)/qh);pass(blurMat,rtQA);} }
   const U_=compMat.uniforms; U_.tS.value=rtScene.texture; U_.tB.value=rtB.texture; U_.tG.value=rtQA.texture; U_.time.value=time%100;
   if(P){const fp=projE(P.x,.6,P.y); U_.focus.value=clamp(1-fp.y/VH,.2,.8);} else U_.focus.value=.5;
   U_.band.value=VH<500?.27:.25; U_.hurt.value=hurtFlash*.5; U_.down.value=P&&P.down?1:0; U_.flash.value=nukeFlash*nukeFlash;
@@ -3320,6 +3371,7 @@ function drawHUD(){
       hx.beginPath();hx.moveTo(12,0);hx.lineTo(-8,-9);hx.lineTo(-3,0);hx.lineTo(-8,9);hx.closePath();hx.stroke();hx.fill();hx.restore();hx.globalAlpha=1;
     }
   }
+  if(GFX.showFps&&GFX.fps) txt(Math.round(GFX.fps)+' FPS · '+GFX_NAME[gfxLvl()],VW/2,INS.t+48,'400 10px '+FP,GFX.fps<40?'#ff7a6a':'#8ee05a','center');
   if(touchMode){
     for(const s2 of [stickMove,stickAim]){ if(s2.id===null) continue;
       hx.strokeStyle='rgba(236,230,210,.35)';hx.lineWidth=2;hx.beginPath();hx.arc(s2.ox,s2.oy,STICK_R,0,6.28);hx.stroke();
@@ -3655,10 +3707,16 @@ function toMenu(){state='menu';NET.menu=false;if(players.length)clearEntities();
 function toLobby(){ toMenu(); NET.started=false; renderLobby(); }
 $('#lobbybtn').onclick=()=>{ if(NET.mode==='host') netBroadcast({t:'tolobby'}); toLobby(); };
 $('#mutebtn').onclick=$('#mutebtn2').onclick=()=>{initAudio();setMute(!muted);};
+document.querySelectorAll('.gfxbtn').forEach(b=>b.onclick=()=>{
+  GFX.pref={auto:'high',high:'low',low:'auto'}[GFX.pref]||'auto'; if(GFX.pref==='auto'&&!GFX.sw) GFX.lvl=0;
+  try{localStorage.setItem('nkz-gfx',GFX.pref);}catch(e){} gfxApply(); });
+document.querySelectorAll('.fpsbtn').forEach(b=>b.onclick=()=>{ GFX.showFps=!GFX.showFps; try{localStorage.setItem('nkz-fps',GFX.showFps?'1':'0');}catch(e){} gfxLabel(); });
+gfxLabel(); if(gfxLvl()>=2) moon.castShadow=false;
 
 let lastT=performance.now();
 function frame(now){
-  const dt=Math.min(.05,(now-lastT)/1000); lastT=now;
+  const raw=(now-lastT)/1000, dt=Math.min(.05,raw); lastT=now;
+  if(raw>0&&raw<.5){ GFX.acc+=raw; GFX.n++; if(GFX.acc>=1){ GFX.fps=GFX.n/GFX.acc; GFX.acc=0; GFX.n=0; gfxTick(); } }
   if(state==='play'){ if(NET.mode==='client') clientUpdate(dt); else update(dt); }
   if(NET.mode==='host') hostNetTick(dt);
   renderFrame(state==='play'?dt:0);
@@ -3673,6 +3731,6 @@ window.__nkz={get P(){return P;},get zombies(){return zombies;},get round(){retu
   killAll:()=>{zombies.forEach(z=>damageEnemy(z,1e9,{}));},give:id=>giveWeapon(id),fire:()=>{const w=curW();shoot(w,stats(w));},powerup:(t)=>spawnPowerup(t,P.x+60,P.y,25),
   spawn:(type,x,y)=>{const z=makeEnemy(type,x,y);zombies.push(z);return z;},
   get banner(){return banner&&banner.t;},get roundState(){return roundState;},get dblT(){return dblT;},
-  toScreen:(x,y)=>project(x,.55,y),get speakers(){return speakers;},get players(){return players;},get ME(){return ME;},NET};
+  toScreen:(x,y)=>project(x,.55,y),get speakers(){return speakers;},get players(){return players;},get ME(){return ME;},NET,GFX,gfxTick,get DPR(){return DPR;},get shadows(){return moon.castShadow;},sticks:{stickMove,stickAim}};
 })();
 </script>
