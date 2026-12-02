@@ -1247,6 +1247,8 @@ const ZT={
   armored: {r:20,spd:[68,78],  dmg:80,wind:.45,cd:1.2, hpM:3.2,h:1.5,  skin:'armored'},
   op:      {r:15,spd:[128,138],dmg:30,wind:0,  cd:0,   hpM:1.3,h:1.4,  skin:'op'},
 };
+// global speed tuning: zombies (not operators) and the kid's blood ball both move at 75%
+const ZOMBIE_SPD=.75, BLOOD_SPD=.75; // blood balls fly as far as before, just slower
 const zombieHp=n=>n<10?150+100*(n-1):Math.round(950*Math.pow(1.1,n-9));
 const zombieCount=n=>Math.min(140,Math.round(6+(n-1)*3+0.15*(n-1)*(n-1)));
 const popc=n=>(n&1)+((n>>1)&1)+((n>>2)&1);
@@ -1850,7 +1852,7 @@ function pickType(){
 }
 function makeEnemy(type,x,y,extra){
   const t=ZT[type], hp=Math.round(zombieHp(round)*t.hpM);
-  const z=Object.assign({id:++ZID,type,x,y,r:t.r,hp,maxHp:hp,spd:rand(t.spd[0],t.spd[1]),vx:0,vy:0,kx:0,ky:0,face:Math.PI/2,
+  const z=Object.assign({id:++ZID,type,x,y,r:t.r,hp,maxHp:hp,spd:rand(t.spd[0],t.spd[1])*(type==='op'?1:ZOMBIE_SPD),vx:0,vy:0,kx:0,ky:0,face:Math.PI/2,
     atk:0,atkCd:0,flash:0,state:'inside',dead:false,tear:rand(.2,.8),walk:Math.random()*4,shootCd:rand(1,2),burstQ:0,burstT:0,
     strafe:Math.random()<.5?1:-1,slot:-1,climb:0,lane:rand(-1,1),qoff:rand(-1,1),throwCd:rand(.6,1.4),throwT:0},extra||{});
   z.ch=makeChar(type); z.sh=addShadow(t.r/15*.75);
@@ -2177,13 +2179,13 @@ function updateEnemy(z,dt,remaining){
     if(z.rise>=1){z.state='inside';z.rise=1;} return; }
   { const tgt=z.type!=='op'&&offScreen(z)?OFFSCREEN_MUL:1; z.spdM=(z.spdM||1)+(tgt-(z.spdM||1))*Math.min(1,dt*(tgt>1?2:8)); }
   z.flash-=dt; z.atkCd-=dt;
-  if(z.type==='walker'&&remaining<5){z.type='sprinter';z.spd=rand(150,164);}
+  if(z.type==='walker'&&remaining<5){z.type='sprinter';z.spd=rand(150,164)*ZOMBIE_SPD;}
   const ox=z.x,oy=z.y;
   z.x+=z.kx*dt; z.y+=z.ky*dt; z.kx*=Math.pow(.02,dt); z.ky*=Math.pow(.02,dt);
   const dP=hyp(P.x-z.x,P.y-z.y);
   let tx,ty;
   if(z.state==='outside'){
-    const b=z.bar; let spd=Math.max(z.spd,90)*z.spdM;
+    const b=z.bar; let spd=Math.max(z.spd,90*ZOMBIE_SPD)*z.spdM;
     if(z.climb===0){
       if(z.slot<0&&hyp(z.x-b.x,z.y-b.y)<TILE*3.2){const free=b.slots.indexOf(null);if(free>=0){b.slots[free]=z;z.slot=free;}}
       if(z.slot>=0){
@@ -2283,9 +2285,9 @@ function bloodBallMesh(){
   scene.add(g); return g;
 }
 function throwBlood(z){
-  const a=Math.atan2(P.y-z.y,P.x-z.x)+rand(-.05,.05), sp=540;
+  const a=Math.atan2(P.y-z.y,P.x-z.x)+rand(-.05,.05), sp=540*BLOOD_SPD;
   const s=bloodBallMesh();
-  addEB({kind:'blood',e:elev(z.x,z.y),x:z.x+Math.cos(a)*14,y:z.y+Math.sin(a)*14,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:1.1,t:0,dmg:35,ox:z.x,oy:z.y,mesh:s});
+  addEB({kind:'blood',e:elev(z.x,z.y),x:z.x+Math.cos(a)*14,y:z.y+Math.sin(a)*14,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:1.1/BLOOD_SPD,t:0,dmg:35,ox:z.x,oy:z.y,mesh:s});
   sfx('spit');
 }
 function explode(x,y){
@@ -3074,7 +3076,7 @@ function sync3D(dt){
   // bullets
   for(const b of bullets){b.mesh.position.set(b.x*U,b.e+.55,b.y*U);b.mesh.rotation.y=-Math.atan2(b.vy,b.vx);b.mesh.position.x-=Math.cos(Math.atan2(b.vy,b.vx))*b.mesh.scale.x*.5;b.mesh.position.z-=Math.sin(Math.atan2(b.vy,b.vx))*b.mesh.scale.x*.5;}
   for(const b of ebullets){
-    if(b.kind==='blood'){b.mesh.position.set(b.x*U,b.e+.45+Math.sin(Math.min(1,b.t/0.6)*Math.PI)*.4,b.y*U);b.mesh.rotation.y=-Math.atan2(b.vy,b.vx);b.mesh.children[0].scale.set(.11,.09+.02*Math.sin(b.t*30),.1);}
+    if(b.kind==='blood'){b.mesh.position.set(b.x*U,b.e+.45+Math.sin(Math.min(1,b.t/(0.6/BLOOD_SPD))*Math.PI)*.4,b.y*U);b.mesh.rotation.y=-Math.atan2(b.vy,b.vx);b.mesh.children[0].scale.set(.11,.09+.02*Math.sin(b.t*30),.1);}
     else {const a=Math.atan2(b.vy,b.vx);b.mesh.position.set(b.x*U-Math.cos(a)*.25,b.e+.55,b.y*U-Math.sin(a)*.25);b.mesh.rotation.y=-a;}
   }
   for(const b of beams){b.life-=dt;const a=Math.max(0,b.life/.2);b.mesh.material.opacity=a;b.mesh.scale.z=.38*a+.05;
