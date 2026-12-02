@@ -1,5 +1,14 @@
 <title>NK Zombies</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<!-- "Add to Home Screen" opens the game full screen, with no browser bars -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="NK Zombies">
+<meta name="theme-color" content="#07080e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Silkscreen:wght@400;700&family=Chakra+Petch:wght@400;600;700&display=swap">
@@ -89,6 +98,7 @@ body.playing #pausebtn{display:block}
 .stats b{font:400 40px var(--f-display);font-variant-numeric:tabular-nums}
 .stats span{font:400 10px var(--f-pixel);letter-spacing:.14em;color:var(--dim)}
 #err{font:400 13px var(--f-pixel);color:var(--blood)}
+.tip{margin:0;font-size:13px;line-height:1.45;color:var(--text);padding:10px 12px;border:1px solid rgba(203,185,138,.5);border-radius:3px;background:rgba(7,9,20,.7)}
 #joincode{font:400 20px var(--f-pixel);letter-spacing:.3em;width:8.5em;padding:10px 12px;border-radius:3px;border:1px solid rgba(203,185,138,.75);
   background:rgba(7,9,20,.8);color:var(--text);text-align:center}
 #joincode::placeholder{letter-spacing:.05em;font-size:12px;color:var(--dim)}
@@ -117,6 +127,7 @@ body.playing #pausebtn{display:block}
     <div class="card">
       <h1 class="title">NK Zombies<small>ROUND-BASED SURVIVAL · HD-2D PROTOTYPE</small></h1>
       <p id="err" hidden></p>
+      <p id="iostip" class="tip" hidden>Playing on iPhone? For full screen, tap <b>Share</b> then <b>Add to Home Screen</b>, and open NK Zombies from your home screen.</p>
       <div class="btns">
         <button class="btn" id="startbtn">Deploy solo</button>
         <button class="btn alt" id="hostbtn">Create co-op room</button>
@@ -164,6 +175,12 @@ body.playing #pausebtn{display:block}
   </div>
 </div>
 
+<script>
+// iPhone/iPad Safari can't hide its own bars for a web page; a home-screen web app can. Point players there.
+(()=>{ const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  const standalone=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches;
+  if(ios&&!standalone) document.getElementById('iostip').hidden=false; })();
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 (()=>{
